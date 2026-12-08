@@ -1,4 +1,4 @@
-"""Dekódování živého RTSP videa mimo vlákno grafického rozhraní."""
+"""Decode live RTSP video outside the GUI thread."""
 
 import threading
 import time
@@ -20,7 +20,7 @@ class VideoFeed:
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._frame = None
-        self._status = "Připojuji…"
+        self._status = "Connecting…"
         url = playback_url(host, channel, substream, username, password)
         threading.Thread(target=self._run, args=(url, substream), daemon=True).start()
 
@@ -43,16 +43,16 @@ class VideoFeed:
                 self._decode(url, substream)
             except av.error.HTTPUnauthorizedError:
                 if not self._stop.is_set():
-                    self._publish("Přístup odmítnut")
+                    self._publish("Access denied")
                 return
             except (av.error.FFmpegError, OSError, ValueError):
                 pass
             if self._stop.is_set():
                 return
-            self._publish("Signál nedostupný")
+            self._publish("Signal unavailable")
             if self._stop.wait(4):
                 return
-            self._publish("Připojuji…")
+            self._publish("Connecting…")
 
     def _decode(self, url, substream):
         with av.open(url, options={"rtsp_transport": "tcp"}, timeout=(5, 5)) as container:
@@ -75,4 +75,4 @@ class VideoFeed:
                     format="rgb24",
                 )
                 plane = rgb.planes[0]
-                self._publish("Živě", (rgb.width, rgb.height, plane.line_size, bytes(plane)))
+                self._publish("Live", (rgb.width, rgb.height, plane.line_size, bytes(plane)))

@@ -1,8 +1,9 @@
-"""Vzdálené nastavení rekordéru přes jeho webové API."""
+"""Manage recorder settings through the web API."""
 
 import re
 from copy import deepcopy
 from datetime import datetime
+from translations import tr
 
 SECTIONS = {
     "general": "SystemConfig/General",
@@ -26,38 +27,38 @@ DATE_FORMATS = {
 }
 EDITABLE_FIELDS = {
     "datetime": {
-        "date": "Datum (RRRR-MM-DD)", "time": "Čas (HH:MM:SS)",
-        "date_format": "Formát data", "time_format": "Formát času", "time_zone": "Časové pásmo",
+        "date": "Date (YYYY-MM-DD)", "time": "Time (HH:MM:SS)",
+        "date_format": "Date format", "time_format": "Time format", "time_zone": "Time zone",
     },
     "ntp": {
-        "ntp_enable": "Automatická synchronizace", "server": "Server NTP",
-        "custom_server": "Adresa vlastního serveru",
+        "ntp_enable": "Automatic synchronization", "server": "NTP server",
+        "custom_server": "Custom server address",
     },
     "dst": {
-        "dst_enable": "Používat letní čas", "time_offset": "Posun (h)", "dst_mode": "Pravidlo",
-        "start_month": "Začátek · měsíc", "start_week": "Začátek · týden",
-        "start_weekday": "Začátek · den v týdnu", "start_date": "Začátek · datum (RRRR-MM-DD)",
-        "start_hour": "Začátek · čas (HH:MM:SS)",
-        "end_month": "Konec · měsíc", "end_week": "Konec · týden",
-        "end_weekday": "Konec · den v týdnu", "end_date": "Konec · datum (RRRR-MM-DD)",
-        "end_hour": "Konec · čas (HH:MM:SS)",
+        "dst_enable": "Enable daylight saving time", "time_offset": "Offset (h)", "dst_mode": "Schedule rule",
+        "start_month": "Start · month", "start_week": "Start · week",
+        "start_weekday": "Start · day of the week", "start_date": "Start · date (YYYY-MM-DD)",
+        "start_hour": "Start · time (HH:MM:SS)",
+        "end_month": "End · month", "end_week": "End · week",
+        "end_weekday": "End · day of the week", "end_date": "End · date (YYYY-MM-DD)",
+        "end_hour": "End · time (HH:MM:SS)",
     },
     "osd": {
-        "name.show": "Zobrazovat název", "name.text": "Název kanálu",
-        "name.pos.x": "Název · pozice X", "name.pos.y": "Název · pozice Y",
-        "datetime.show": "Zobrazovat datum a čas",
-        "datetime.pos.x": "Datum a čas · pozice X", "datetime.pos.y": "Datum a čas · pozice Y",
-        "covert": "Skrýt kanál v náhledu", "camera_type": "Typ analogového signálu",
+        "name.show": "Show name", "name.text": "Channel name",
+        "name.pos.x": "Name · X position", "name.pos.y": "Name · Y position",
+        "datetime.show": "Show date and time",
+        "datetime.pos.x": "Date and time · X position", "datetime.pos.y": "Date and time · Y position",
+        "covert": "Hide channel in live view", "camera_type": "Analog signal type",
     },
     "motion": {
-        "switch": "Detekce pohybu", "sensitivity": "Citlivost",
-        "light_linkage": "Spínat světlo při pohybu", "region_setting": "Oblast detekce",
+        "switch": "Motion detection", "sensitivity": "Sensitivity",
+        "light_linkage": "Switch on light when motion is detected", "region_setting": "Detection area",
     },
 }
 
 
 class SettingsError(ValueError):
-    """Parametr nebo odpověď rekordéru nesplňuje podmínky operace."""
+    """A setting or recorder response failed validation."""
 
 
 def setting_value(values, path):
@@ -84,9 +85,9 @@ def channel_settings(values, limits, channel):
     data = values.get("channel_info", {}).get(channel)
     specs = limits.get("channel_info", {}).get("items", {}).get(channel, {}).get("items")
     if not isinstance(data, dict) or not isinstance(specs, dict):
-        raise SettingsError("Rekordér nenabídl nastavení vybraného kanálu.")
+        raise SettingsError(tr("The recorder did not provide settings for this channel."))
     if data.get("status") == "Offline":
-        raise SettingsError("Vybraný kanál je offline.")
+        raise SettingsError(tr("The selected channel is offline."))
     return data, specs
 
 
@@ -109,7 +110,7 @@ async def read_settings(client, section, *, limits=False, channel=None):
     key = f"CH{channel}"
     channels = data.get("channel_info", {})
     if key not in channels:
-        raise SettingsError(f"Rekordér nevrátil nastavení pro kanál {channel}.")
+        raise SettingsError(tr("The recorder did not return settings for channel {channel}.", channel=channel))
     return {key: channels[key]}
 
 
@@ -142,13 +143,13 @@ def validate_edit(path, value, spec, current):
     else:
         valid = False
     if not valid:
-        raise SettingsError(f"Hodnota parametru {path} je mimo povolený rozsah.")
+        raise SettingsError(tr("The value for {path} is outside the allowed range.", path=path))
     if path in ("date", "start_date", "end_date", "time", "start_hour", "end_hour"):
         pattern = "%Y-%m-%d" if path.endswith("date") else "%H:%M:%S"
         try:
             datetime.strptime(value, pattern)
         except ValueError as error:
-            raise SettingsError("Zkontroluj datum (RRRR-MM-DD) a čas (HH:MM:SS).") from error
+            raise SettingsError(tr("Check the date (YYYY-MM-DD) and time (HH:MM:SS).")) from error
 
 
 async def update_settings(client, section, changes, *, channel=None):
@@ -163,7 +164,7 @@ async def update_settings(client, section, changes, *, channel=None):
         spec = setting_spec(specs, path)
         previous = setting_value(values, path)
         if path not in EDITABLE_FIELDS[section] or spec is None or previous is None:
-            raise SettingsError(f"Rekordér nenabídl tento parametr k úpravě ({path}).")
+            raise SettingsError(tr("The recorder did not provide this setting for editing ({path}).", path=path))
         if display_value(path, previous, values) == value:
             continue
         validate_edit(path, value, spec, values)
@@ -171,7 +172,7 @@ async def update_settings(client, section, changes, *, channel=None):
         if path in ("date", "start_date", "end_date"):
             date_format = changes.get("date_format", values.get("date_format")) if path == "date" else "MM/DD/YYYY"
             if date_format not in DATE_FORMATS:
-                raise SettingsError("Rekordér nenabídl podporovaný formát data.")
+                raise SettingsError(tr("The recorder did not provide a supported date format."))
             value = datetime.strptime(value, "%Y-%m-%d").strftime(DATE_FORMATS[date_format])
         parent, _, key = path.rpartition(".")
         (setting_value(updated, parent) if parent else updated)[key] = value
@@ -180,9 +181,9 @@ async def update_settings(client, section, changes, *, channel=None):
     if section == "ntp" and updated.get("ntp_enable") and updated.get("server") == "UserDefined":
         server = updated.get("custom_server", "")
         if not isinstance(server, str) or not re.fullmatch(r"[a-zA-Z0-9._:%-]+", server):
-            raise SettingsError("Vyplň adresu vlastního serveru NTP bez protokolu a mezer.")
+            raise SettingsError(tr("Enter a custom NTP server address without a protocol or spaces."))
     if section == "datetime":
-        # Stejně jako webová aplikace posíláme datum a čas jen při jejich změně.
+        # Like the web client, send the date and time only when they were edited.
         for field in ("date", "time"):
             if field not in changed:
                 updated.pop(field, None)
@@ -205,7 +206,7 @@ async def update_settings(client, section, changes, *, channel=None):
                 if 0 <= drift <= 15:
                     continue
         if observed != value:
-            raise SettingsError(f"Rekordér zápis přijal, ale nové nastavení se nepodařilo ověřit ({path}).")
+            raise SettingsError(tr("The recorder accepted the update, but the new value could not be verified ({path}).", path=path))
     return {"changed": True, "values": saved}
 
 
@@ -213,7 +214,7 @@ def validate_general(changes, limits):
     for field, value in changes.items():
         spec = limits.get(field)
         if field not in GENERAL_FIELDS or not isinstance(spec, dict):
-            raise SettingsError(f"Rekordér tento parametr nepodporuje ({field}).")
+            raise SettingsError(tr("The recorder does not support this setting ({field}).", field=field))
         if field == "device_name":
             minimum, maximum = spec.get("min_len"), spec.get("max_len")
             if (
@@ -223,17 +224,17 @@ def validate_general(changes, limits):
                 or not value.strip()
                 or not value.isprintable()
             ):
-                raise SettingsError(f"Název musí mít {minimum} až {maximum} tisknutelných znaků.")
+                raise SettingsError(tr("The name must contain {minimum} to {maximum} printable characters.", minimum=minimum, maximum=maximum))
         elif field == "menu_timeouts":
             allowed = spec.get("items")
             if not isinstance(allowed, list) or value not in allowed:
-                raise SettingsError(f"Čas menu musí odpovídat jedné z možností {allowed}.")
+                raise SettingsError(tr("The menu timeout must be one of {allowed}.", allowed=allowed))
         elif field == "session_timeout":
             minimum, maximum = spec.get("min"), spec.get("max")
             if type(minimum) is not int or type(maximum) is not int or not minimum <= value <= maximum:
-                raise SettingsError(f"Čas relace musí být v rozsahu {minimum} až {maximum}.")
+                raise SettingsError(tr("The session timeout must be between {minimum} and {maximum}.", minimum=minimum, maximum=maximum))
         elif spec.get("type") != "bool" or type(value) is not bool:
-            raise SettingsError("Časový limit náhledu musí být zapnutý nebo vypnutý.")
+            raise SettingsError(tr("The live view timeout must be enabled or disabled."))
 
 
 async def update_general(client, changes):
@@ -241,7 +242,7 @@ async def update_general(client, changes):
     validate_general(changes, limits)
     current = await read_settings(client, "general")
     if not changes.keys() <= current.keys():
-        raise SettingsError("V odpovědi rekordéru chybí parametr určený ke změně.")
+        raise SettingsError(tr("The recorder response is missing a setting to update."))
     updated = current | changes
     if current == updated:
         return {"changed": False, "values": current}
@@ -250,5 +251,5 @@ async def update_general(client, changes):
     )
     saved = await read_settings(client, "general")
     if any(field not in saved or saved[field] != value for field, value in changes.items()):
-        raise SettingsError("Rekordér zápis přijal, ale načtené hodnoty neodpovídají požadavku.")
+        raise SettingsError(tr("The recorder accepted the update, but the settings it returned differ from the requested values."))
     return {"changed": True, "values": saved}

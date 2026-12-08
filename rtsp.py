@@ -1,4 +1,4 @@
-"""Načtení popisu streamu (SDP) z RTSP služby HomeGuard."""
+"""Read an SDP stream description from the HomeGuard RTSP service."""
 
 import re
 import socket
@@ -28,16 +28,16 @@ def describe(socket_file, url, sequence, authorization=None):
 
     status_line = socket_file.readline(1024)
     if not (match := re.fullmatch(rb"RTSP/1\.0 (\d{3}) [^\r\n]*\r\n", status_line)):
-        raise RtspError("Neplatná nebo chybějící odpověď RTSP.")
+        raise RtspError("The RTSP response is invalid or missing.")
     headers = parse_headers(socket_file)
     if headers.get("CSeq") != str(sequence):
-        raise RtspError("Odpověď RTSP má nesprávné pořadové číslo.")
+        raise RtspError("The RTSP response has an unexpected sequence number.")
     length = int(headers.get("Content-Length", "0"))
     if not 0 <= length <= 65_536:
-        raise RtspError("Odpověď RTSP má nepodporovanou délku.")
+        raise RtspError("The RTSP response length is unsupported.")
     body = socket_file.read(length)
     if len(body) != length:
-        raise RtspError("Neúplná odpověď RTSP.")
+        raise RtspError("The RTSP response is incomplete.")
     return int(match[1]), headers, body
 
 
@@ -55,9 +55,9 @@ def describe_stream(host, port, channel, substream, username, password):
             if authenticated:
                 status, _, body = describe(stream, url, 2, digest(headers, url, username, password))
     if status != 200:
-        raise RtspError(f"Rekordér odpověděl stavem RTSP {status}.")
+        raise RtspError(f"The recorder returned RTSP status {status}.")
     if not body.startswith(b"v=0"):
-        raise RtspError("Rekordér neposlal popis streamu ve formátu SDP.")
+        raise RtspError("The recorder did not return an SDP stream description.")
     codecs = re.findall(rb"(?im)^a=rtpmap:\d+ ([\w.+-]+)/\d+", body)
     return {
         "channel": channel,
@@ -74,15 +74,15 @@ def digest(headers, url, username, password):
             challenge = parse_keqv_list(parse_http_list(parameters))
             break
     else:
-        raise RtspError("Rekordér nenabídl ověření RTSP Digest.")
+        raise RtspError("The recorder did not offer RTSP Digest authentication.")
 
     if any(char in username for char in '\r\n"\\'):
-        raise RtspError("Uživatelské jméno obsahuje znak nepodporovaný v RTSP Digest.")
+        raise RtspError("The username contains a character unsupported by RTSP Digest.")
     request = Request(url, method="DESCRIBE")
     request.selector = url
     auth = HTTPDigestAuthHandler()
     auth.add_password(challenge.get("realm"), url, username, password)
     value = auth.get_authorization(request, challenge)
     if not value or "\r" in value or "\n" in value:
-        raise RtspError("Výzva RTSP Digest má nepodporovaný formát.")
+        raise RtspError("The RTSP Digest challenge has an unsupported format.")
     return value

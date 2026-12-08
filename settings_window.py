@@ -1,4 +1,4 @@
-"""Okno pro čtení a úpravu vzdálených parametrů."""
+"""Recorder settings window."""
 
 import asyncio
 import re
@@ -13,35 +13,36 @@ from recorder_settings import (
     CHANNEL_SECTIONS, EDITABLE_FIELDS, SettingsError, channel_settings, display_value,
     read_settings, setting_spec, setting_value, update_settings,
 )
+from translations import tr
 
 
 SECTION_NAMES = {
-    "general": "Obecné nastavení",
-    "datetime": "Datum a čas",
-    "ntp": "Synchronizace času (NTP)",
-    "dst": "Letní čas",
-    "osd": "Popisky kanálů (OSD)",
-    "motion": "Detekce pohybu",
+    "general": "General settings",
+    "datetime": "Date and time",
+    "ntp": "Time synchronization (NTP)",
+    "dst": "Daylight saving time",
+    "osd": "On-screen display (OSD)",
+    "motion": "Motion detection",
 }
 FIELD_NAMES = {
-    "device_name": "Název rekordéru",
-    "menu_timeouts": "Časový limit menu",
-    "session_timeout": "Časový limit webové relace (min)",
-    "preview_session_timeout": "Časový limit živého náhledu",
+    "device_name": "Recorder name",
+    "menu_timeouts": "Menu timeout",
+    "session_timeout": "Web session timeout (min)",
+    "preview_session_timeout": "Live view timeout",
 }
 CHOICE_LABELS = {
-    "UserDefined": "Vlastní server", "Week": "Podle týdne", "Date": "Podle data",
-    "AUTO": "Automaticky", "Last": "Poslední",
-    **dict(zip(("1st", "2nd", "3rd", "4th"), ("První", "Druhý", "Třetí", "Čtvrtý"), strict=True)),
+    "UserDefined": "Custom server", "Week": "By week", "Date": "By date",
+    "AUTO": "Automatic", "Last": "Last",
+    **dict(zip(("1st", "2nd", "3rd", "4th"), ("First", "Second", "Third", "Fourth"), strict=True)),
     **dict(zip(
         ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"),
-        ("Leden", "Únor", "Březen", "Duben", "Květen", "Červen", "Červenec", "Srpen",
-         "Září", "Říjen", "Listopad", "Prosinec"),
+        ("January", "February", "March", "April", "May", "June", "July", "August",
+         "September", "October", "November", "December"),
         strict=True,
     )),
     **dict(zip(
         ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
-        ("Pondělí", "Úterý", "Středa", "Čtvrtek", "Pátek", "Sobota", "Neděle"),
+        ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"),
         strict=True,
     )),
 }
@@ -50,7 +51,7 @@ CHOICE_LABELS = {
 class SettingsWindow(Gtk.Window):
     def __init__(self, parent, host, username, password):
         super().__init__(
-            title="Vzdálené parametry", transient_for=parent, modal=True,
+            title=tr("Recorder settings"), transient_for=parent, modal=True,
             destroy_with_parent=True, default_width=690, default_height=460,
         )
         self.add_css_class("connection")
@@ -72,9 +73,9 @@ class SettingsWindow(Gtk.Window):
             margin_bottom=18, margin_start=20, margin_end=20,
         )
         toolbar = Gtk.Box(spacing=10)
-        self.sections = Gtk.DropDown.new_from_strings(list(SECTION_NAMES.values()))
+        self.sections = Gtk.DropDown.new_from_strings([tr(name) for name in SECTION_NAMES.values()])
         self.sections.set_hexpand(True)
-        self.reload = Gtk.Button(label="Načíst znovu")
+        self.reload = Gtk.Button(label=tr("Reload"))
         toolbar.append(self.sections)
         toolbar.append(self.reload)
         content.append(toolbar)
@@ -91,7 +92,7 @@ class SettingsWindow(Gtk.Window):
         self.status = Gtk.Label(xalign=0, hexpand=True, wrap=True)
         self.status.add_css_class("muted")
         actions.append(self.status)
-        self.save = Gtk.Button(label="Uložit změny", valign=Gtk.Align.CENTER)
+        self.save = Gtk.Button(label=tr("Save changes"), valign=Gtk.Align.CENTER)
         self.save.add_css_class("suggested-action")
         self.save.set_sensitive(False)
         actions.append(self.save)
@@ -124,7 +125,7 @@ class SettingsWindow(Gtk.Window):
             limits = await read_settings(client, section, limits=True)
             return values, limits
 
-        self.run_request(fetch, self.show_values, "Načítám parametry…")
+        self.run_request(fetch, self.show_values, tr("Loading settings…"))
 
     def show_values(self, result):
         self.values, self.limits = result
@@ -135,7 +136,7 @@ class SettingsWindow(Gtk.Window):
             aliases = {tile.number: tile.name for tile in getattr(self.get_transient_for(), "tiles", ())}
             for key in self.channel_keys:
                 number = int(key.split("CH")[1])
-                title = f"IP kanál {number}" if key.startswith("IP_") else f"Kanál {number}"
+                title = tr("IP channel {number}" if key.startswith("IP_") else "Channel {number}", number=number)
                 alias = aliases.get(number) if key.startswith("CH") else None
                 if alias:
                     title += f" · {alias}"
@@ -201,7 +202,7 @@ class SettingsWindow(Gtk.Window):
                 if widget is None:
                     continue
             row = len(self.editors)
-            caption = Gtk.Label(label=name, xalign=0, valign=Gtk.Align.START, wrap=True)
+            caption = Gtk.Label(label=tr(name), xalign=0, valign=Gtk.Align.START, wrap=True)
             form.attach(caption, 0, row, 1, 1)
             form.attach(widget, 1, row, 1, 1)
             self.editors[field] = get_value
@@ -209,15 +210,15 @@ class SettingsWindow(Gtk.Window):
             self.baseline[field] = value
         self.body.set_child(form)
         self.update_visible_fields()
-        self.set_status("Načteno z rekordéru." if self.editors else "Rekordér v této skupině nenabídl parametry k úpravě.")
+        self.set_status(tr("Loaded from the recorder.") if self.editors else tr("The recorder provides no editable settings in this section."))
 
     def make_editor(self, field, value, limits):
         if isinstance(limits.get("items"), list):
             choices = list(dict.fromkeys([*limits["items"], value]))
             if field == "menu_timeouts":
-                labels = [f"{seconds} s" if seconds else "Bez limitu" for seconds in choices]
+                labels = [f"{seconds} s" if seconds else tr("No timeout") for seconds in choices]
             else:
-                labels = [CHOICE_LABELS.get(choice, str(choice)) for choice in choices]
+                labels = [tr(CHOICE_LABELS.get(choice, str(choice))) for choice in choices]
             editor = Gtk.DropDown.new_from_strings(labels)
             editor.set_selected(choices.index(value))
             editor.connect("notify::selected", self.edited)
@@ -271,7 +272,7 @@ class SettingsWindow(Gtk.Window):
             self.update_visible_fields()
             changed = bool(self.changes())
             self.save.set_sensitive(changed)
-            self.set_status("Změny ještě nejsou uložené." if changed else "Načteno z rekordéru.")
+            self.set_status(tr("Changes are not saved yet.") if changed else tr("Loaded from the recorder."))
 
     def apply_changes(self, *_):
         changes = self.changes()
@@ -279,12 +280,12 @@ class SettingsWindow(Gtk.Window):
             section, channel = self.section, self.channel
             self.run_request(
                 lambda client: update_settings(client, section, changes, channel=channel),
-                self.saved, "Ukládám změny…",
+                self.saved, tr("Saving changes…"),
             )
 
     def saved(self, result):
         self.show_values((result["values"], self.limits))
-        self.set_status("Uloženo a ověřeno na rekordéru." if result["changed"] else "Hodnoty už jsou uložené.")
+        self.set_status(tr("Saved and verified on the recorder.") if result["changed"] else tr("The recorder already has these values."))
 
     def set_status(self, message, *, error=False):
         self.status.remove_css_class("error-text")
@@ -317,7 +318,7 @@ class SettingsWindow(Gtk.Window):
         except SettingsError as error:
             GLib.idle_add(self.finish, done, None, str(error))
         except (SwannError, OSError, ValueError):
-            GLib.idle_add(self.finish, done, None, "Rekordér požadavek nedokončil. Načti hodnoty znovu.")
+            GLib.idle_add(self.finish, done, None, tr("The recorder did not complete the request. Reload the settings."))
         else:
             GLib.idle_add(self.finish, done, value, None)
 

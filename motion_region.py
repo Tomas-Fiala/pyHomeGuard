@@ -1,7 +1,8 @@
-"""Mřížka pro nastavení oblasti detekce pohybu."""
+"""Grid editor for motion detection regions."""
 
 import gi
 from gi.repository import GObject, Gtk
+from translations import tr
 
 gi.require_foreign("cairo")
 
@@ -35,7 +36,7 @@ class MotionRegion(Gtk.Box):
             preview.bind_property("paintable", picture, "paintable", GObject.BindingFlags.SYNC_CREATE)
         self.append(canvas)
         tools = Gtk.Box(spacing=8)
-        for caption, value in (("Vybrat vše", 1), ("Vymazat výběr", 0)):
+        for caption, value in ((tr("Select all"), 1), (tr("Clear selection"), 0)):
             button = Gtk.Button(label=caption)
             button.connect("clicked", self.fill, value)
             tools.append(button)

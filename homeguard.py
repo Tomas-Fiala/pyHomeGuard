@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Diagnostika a nastavení rekordéru HomeGuard v místní síti."""
+"""Diagnose and configure a HomeGuard recorder on the local network."""
 
 import argparse
 import asyncio
@@ -29,7 +29,7 @@ def load_credentials(path):
         username = file.readline().rstrip("\n")
         password = file.readline().rstrip("\n")
     if not username or not password:
-        raise ValueError("První dva řádky musí obsahovat jméno a heslo.")
+        raise ValueError("The first two lines must contain the username and password.")
     return username, password
 
 
@@ -39,7 +39,7 @@ def probe(args):
     for port, service in ports:
         try:
             with socket.create_connection((args.host, port), timeout=3):
-                print(f"{port:5}  {service:7}  TCP připojeno")
+                print(f"{port:5}  {service:7}  TCP connected")
                 reached = True
         except OSError as error:
             print(f"{port:5}  {service:7}  {error.strerror or str(error)}")
@@ -67,7 +67,7 @@ async def tcp_identity(client, username, password):
 async def web_identity(client):
     try:
         await client.login()
-        # Firmware vrací klíč "web". Veřejný parser pyswann vyžaduje "http_port".
+        # This firmware returns "web". The public pyswann parser expects "http_port".
         info, _ = await client._post("/API/SystemInfo/Base/Get")
         return {
             "authenticated": True,
@@ -100,7 +100,7 @@ def print_recorder_data(args, username, password):
         from swann.exceptions import AuthenticationError, RemoteClosedError, SwannError
         from swann.http import SwannHttpClient
     except ImportError:
-        print("Chybí knihovna pyswann. Nainstalujte requirements.txt do virtuálního prostředí.", file=sys.stderr)
+        print("pyswann is missing. Install the packages in requirements.txt in the virtual environment.", file=sys.stderr)
         return 2
     port = args.port if args.tcp else args.web_port
     try:
@@ -123,20 +123,20 @@ def print_recorder_data(args, username, password):
             else:
                 result = asyncio.run(web_settings(client, args))
     except AuthenticationError as error:
-        # Knihovna odvozuje tento popis z typu a kódu odpovědi rekordéru.
-        print(f"Přihlášení se nezdařilo ({error}).", file=sys.stderr)
+        # The library formats this message from the recorder's response type and code.
+        print(f"Login failed ({error}).", file=sys.stderr)
         return 1
     except RemoteClosedError:
-        print(f"Rekordér na portu {port} ukončil spojení bez odpovědi na přihlášení.", file=sys.stderr)
+        print(f"The recorder closed the connection on port {port} without responding to the login request.", file=sys.stderr)
         return 1
     except TimeoutError:
-        print("Rekordér neodpověděl v časovém limitu.", file=sys.stderr)
+        print("The recorder did not respond in time.", file=sys.stderr)
         return 1
     except SettingsError as error:
         print(error, file=sys.stderr)
         return 1
     except (SwannError, OSError, ValueError) as error:
-        print(f"Operace na portu {port} se nezdařila ({type(error).__name__}).", file=sys.stderr)
+        print(f"The operation on port {port} failed ({type(error).__name__}).", file=sys.stderr)
         return 1
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
@@ -155,7 +155,7 @@ def print_stream(args, username, password):
         print(error, file=sys.stderr)
         return 1
     except (OSError, ValueError, HTTPException) as error:
-        print(f"Dotaz RTSP se nezdařil ({type(error).__name__}).", file=sys.stderr)
+        print(f"The RTSP request failed ({type(error).__name__}).", file=sys.stderr)
         return 1
     print(json.dumps(result, indent=2))
     return 0
@@ -163,52 +163,52 @@ def print_stream(args, username, password):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host", default=configured_host(), help="adresa rekordéru")
-    parser.add_argument("--port", type=int, default=PORT, help="klientský TCP port (výchozí 9000)")
+    parser.add_argument("--host", default=configured_host(), help="recorder address")
+    parser.add_argument("--port", type=int, default=PORT, help="client TCP port (default: 9000)")
     parser.add_argument("--web-port", type=int, default=80)
-    parser.add_argument("--tcp", action="store_true", help="u příkazu info použít klientský protokol")
+    parser.add_argument("--tcp", action="store_true", help="use the client protocol with info")
     parser.add_argument("--login-file", type=Path, default=LOGIN_FILE)
     parser.add_argument("--rtsp-port", type=int, default=554)
-    parser.add_argument("--channel", type=int, help="kanál od 1 pro RTSP, OSD nebo detekci pohybu")
-    parser.add_argument("--substream", action="store_true", help="dotaz na vedlejší RTSP stream")
-    parser.add_argument("--section", choices=SECTIONS, help="skupina parametrů u příkazu settings")
-    parser.add_argument("--range", action="store_true", help="povolené hodnoty u příkazu settings")
-    parser.add_argument("--device-name", help="název rekordéru pro set-general")
-    parser.add_argument("--menu-timeouts", type=int, help="časový limit menu v sekundách")
-    parser.add_argument("--session-timeout", type=int, help="časový limit webové relace")
+    parser.add_argument("--channel", type=int, help="channel for RTSP, OSD, or motion detection, starting at 1")
+    parser.add_argument("--substream", action="store_true", help="request the RTSP substream")
+    parser.add_argument("--section", choices=SECTIONS, help="section to read with settings")
+    parser.add_argument("--range", action="store_true", help="show allowed values with settings")
+    parser.add_argument("--device-name", help="recorder name for set-general")
+    parser.add_argument("--menu-timeouts", type=int, help="menu timeout in seconds")
+    parser.add_argument("--session-timeout", type=int, help="web session timeout")
     parser.add_argument(
         "--preview-session-timeout",
         action=argparse.BooleanOptionalAction,
-        help="zapnout nebo vypnout časový limit živého náhledu",
+        help="enable or disable the live view timeout",
     )
     parser.add_argument("command", choices=("probe", "info", "rtsp", "settings", "set-general"))
     args = parser.parse_args()
     if not args.host:
-        parser.error("Použij --host nebo nastav IP adresu v grafickém klientu.")
+        parser.error("Use --host or configure the recorder IP address in the desktop client.")
     for port_option in ("port", "web_port", "rtsp_port"):
         if not 1 <= getattr(args, port_option) <= 65535:
-            parser.error(f"--{port_option.replace('_', '-')} musí být v rozsahu 1 až 65535")
+            parser.error(f"--{port_option.replace('_', '-')} must be between 1 and 65535")
     if args.channel is not None and not 1 <= args.channel <= 99:
-        parser.error("--channel musí být v rozsahu 1 až 99")
+        parser.error("--channel must be between 1 and 99")
     if args.tcp and args.command != "info":
-        parser.error("--tcp se používá s příkazem info")
+        parser.error("--tcp is available with info")
     has_changes = any(getattr(args, field) is not None for field in GENERAL_FIELDS)
     if (args.command == "set-general") != has_changes:
-        parser.error("Parametry pro zápis se používají s příkazem set-general a vyžadují alespoň jednu změnu.")
+        parser.error("Write options require set-general, and set-general requires at least one write option.")
     if args.command == "settings":
         args.section = args.section or "general"
         if args.channel is not None and (args.section not in ("osd", "motion") or args.range):
-            parser.error("--channel lze použít pro aktuální hodnoty osd nebo motion")
+            parser.error("--channel can filter current osd or motion settings")
     elif args.section or args.range:
-        parser.error("--section a --range se používají s příkazem settings")
+        parser.error("--section and --range are available with settings")
     if args.command == "probe":
         return probe(args)
     try:
         username, password = load_credentials(args.login_file)
     except (OSError, ValueError):
         print(
-            "Soubor s přihlašovacími údaji musí být čitelný UTF-8 "
-            "a obsahovat jméno a heslo na prvních dvou řádcích.",
+            "The credentials file must be readable UTF-8 "
+            "and contain the username and password on its first two lines.",
             file=sys.stderr,
         )
         return 2

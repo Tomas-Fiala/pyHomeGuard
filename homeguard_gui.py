@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Grafický klient HomeGuard pro Linux."""
+"""HomeGuard desktop client for Linux."""
 
 import asyncio
 import ipaddress
@@ -10,6 +10,8 @@ import re
 import sys
 import tempfile
 import threading
+
+from translations import LANGUAGES, set_language, tr
 
 try:
     import gi
@@ -23,8 +25,8 @@ try:
     from swann.http import SwannHttpClient
 except (ImportError, ValueError):
     sys.exit(
-        "Grafické rozhraní vyžaduje GTK 4 (python3-gi, gir1.2-gtk-4.0), "
-        "virtuální prostředí s --system-site-packages a balíčky z requirements.txt."
+        "The desktop client requires GTK 4 (python3-gi, gir1.2-gtk-4.0), "
+        "a virtual environment with --system-site-packages, and the packages in requirements.txt."
     )
 
 from homeguard import LOGIN_FILE, PREFERENCES, load_credentials
@@ -33,10 +35,10 @@ from settings_window import SettingsWindow
 
 DEFAULT_CHANNELS = tuple((channel, "") for channel in range(1, 5))
 ASPECT_MODES = {
-    "original": "Původní poměr",
+    "original": "Original aspect ratio",
     "16:9": "16:9",
     "4:3": "4:3",
-    "fill": "Vyplnit náhled",
+    "fill": "Fill preview",
 }
 CSS = b"""
 window.homeguard, window.connection { background: #101419; color: #e9f0f3; }
@@ -111,7 +113,7 @@ class Tile:
         self.box = styled(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "fullscreen" if fullscreen else "tile")
         self.picture = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, can_shrink=True)
         self.picture.set_can_target(False)
-        self.placeholder = label("Připojuji…", "placeholder")
+        self.placeholder = label(tr("Connecting…"), "placeholder")
         self.placeholder.set_halign(Gtk.Align.CENTER)
         self.placeholder.set_valign(Gtk.Align.CENTER)
         self.placeholder.set_can_target(False)
@@ -124,10 +126,10 @@ class Tile:
         self.box.append(self.video)
         self.badge = label("", "muted")
         row = styled(Gtk.Box(spacing=10), "tile-info")
-        name_label = label(self.title, "channel")
-        name_label.set_hexpand(True)
-        name_label.set_ellipsize(Pango.EllipsizeMode.END)
-        row.append(name_label)
+        self.name_label = label(self.title, "channel")
+        self.name_label.set_hexpand(True)
+        self.name_label.set_ellipsize(Pango.EllipsizeMode.END)
+        row.append(self.name_label)
         row.append(self.badge)
         if not fullscreen:
             self.box.append(row)
@@ -142,7 +144,14 @@ class Tile:
 
     @property
     def title(self):
-        return f"Kanál {self.number:02d} · {self.name}" if self.name else f"Kanál {self.number:02d}"
+        channel = tr("Channel {number}", number=f"{self.number:02d}")
+        return f"{channel} · {self.name}" if self.name else channel
+
+    def refresh_language(self):
+        self.name_label.set_label(self.title)
+        self.badge.set_label(tr(self.status))
+        self.placeholder.set_label(tr(self.status or "Connecting…"))
+        self.close_menu()
 
     def _pressed(self, gesture, presses, x, y, on_open):
         if presses == 2:
@@ -173,7 +182,7 @@ class Tile:
             )
             group = None
             for mode, caption in ASPECT_MODES.items():
-                item = Gtk.CheckButton(label=caption, active=self.aspect == mode)
+                item = Gtk.CheckButton(label=tr(caption), active=self.aspect == mode)
                 if group is not None:
                     item.set_group(group)
                 else:
@@ -196,25 +205,28 @@ class Tile:
         status, frame = self.feed.take()
         if status != self.status:
             self.status = status
-            self.badge.set_label(status)
+            self.badge.set_label(tr(status))
             self.badge.remove_css_class("live")
-            self.placeholder.set_visible(status != "Živě")
-            if status == "Živě":
+            self.placeholder.set_visible(status != "Live")
+            if status == "Live":
                 self.badge.add_css_class("live")
             else:
-                self.placeholder.set_label(status)
+                self.placeholder.set_label(tr(status))
                 self.picture.set_paintable(None)
         if frame is not None:
             width, height, stride, pixels = frame
             self.picture.set_paintable(Gdk.MemoryTexture.new(
                 width, height, Gdk.MemoryFormat.R8G8B8, GLib.Bytes.new(pixels), stride
             ))
-        return status == "Živě"
+        return status == "Live"
 
     def stop(self):
         if self.feed:
             self.feed.close()
             self.feed = None
+        self.close_menu()
+
+    def close_menu(self):
         if self.menu:
             self.menu.popdown()
             self.menu.unparent()
@@ -229,6 +241,7 @@ class Monitor(Gtk.ApplicationWindow):
         self.username = self.password = ""
         self.channels = DEFAULT_CHANNELS
         self.aspects = {}
+        self.language = "en"
         self.preference_error = False
         self.tiles = []
         self.focus = None
@@ -237,6 +250,7 @@ class Monitor(Gtk.ApplicationWindow):
         self.dialog = None
         self.settings_dialog = None
         self._load_connection()
+        set_language(self.language)
 
         self.stack = Gtk.Stack()
         self.set_child(self.stack)
@@ -247,12 +261,16 @@ class Monitor(Gtk.ApplicationWindow):
         self.address = label("", "muted")
         self.address.set_hexpand(True)
         toolbar.append(self.address)
-        connect = Gtk.Button(label="Nastavení připojení")
-        connect.connect("clicked", self.show_connection)
-        toolbar.append(connect)
-        self.settings_button = Gtk.Button(label="Vzdálené parametry")
+        self.connection_button = Gtk.Button()
+        self.connection_button.connect("clicked", self.show_connection)
+        toolbar.append(self.connection_button)
+        self.settings_button = Gtk.Button()
         self.settings_button.connect("clicked", self.show_settings)
         toolbar.append(self.settings_button)
+        self.language_picker = Gtk.DropDown.new_from_strings(list(LANGUAGES.values()))
+        self.language_picker.set_selected(tuple(LANGUAGES).index(self.language))
+        self.language_picker.connect("notify::selected", self.change_language)
+        toolbar.append(self.language_picker)
         self.overview.append(toolbar)
         self.notice = label("", "heading")
         self.notice.set_halign(Gtk.Align.CENTER)
@@ -264,7 +282,8 @@ class Monitor(Gtk.ApplicationWindow):
         self.summary = label("", "muted")
         self.summary.set_hexpand(True)
         footer.append(self.summary)
-        footer.append(label("Dvojklik otevře hlavní stream · Pravé tlačítko nastaví poměr stran", "muted"))
+        self.shortcuts = label("", "muted")
+        footer.append(self.shortcuts)
         self.overview.append(footer)
 
         key_controller = Gtk.EventControllerKey()
@@ -272,36 +291,70 @@ class Monitor(Gtk.ApplicationWindow):
         self.add_controller(key_controller)
         self.timer = GLib.timeout_add(33, self.render)
         self.connect("close-request", self.on_close)
+        self.refresh_language()
         self.reconnect()
 
     def _load_connection(self):
         try:
             preferences = json.loads(PREFERENCES.read_text(encoding="utf-8"))
-            self.host = str(ipaddress.ip_address(preferences["host"]))
+        except (OSError, ValueError):
+            preferences = {}
+        if isinstance(preferences, dict):
+            try:
+                self.host = str(ipaddress.ip_address(preferences.get("host")))
+            except ValueError:
+                pass
+            language = preferences.get("language")
+            if isinstance(language, str) and language in LANGUAGES:
+                self.language = language
             aspects = preferences.get("aspects")
             if isinstance(aspects, dict):
                 self.aspects = {
                     int(channel): mode for channel, mode in aspects.items()
                     if channel.isdecimal() and isinstance(mode, str) and mode in ASPECT_MODES
                 }
-        except (OSError, ValueError, KeyError, TypeError):
-            pass
         try:
             self.username, self.password = load_credentials(LOGIN_FILE)
         except (OSError, ValueError):
             pass
 
     def write_preferences(self, address):
-        atomic_write(PREFERENCES, json.dumps({"host": address, "aspects": self.aspects}) + "\n")
+        preferences = {"host": address, "aspects": self.aspects, "language": self.language}
+        atomic_write(PREFERENCES, json.dumps(preferences) + "\n")
 
-    def save_aspect(self, channel, aspect):
-        self.aspects[channel] = aspect
+    def save_preferences(self):
         try:
             self.write_preferences(self.host)
         except OSError:
             self.preference_error = True
         else:
             self.preference_error = False
+
+    def save_aspect(self, channel, aspect):
+        self.aspects[channel] = aspect
+        self.save_preferences()
+
+    def change_language(self, *_):
+        self.language = tuple(LANGUAGES)[self.language_picker.get_selected()]
+        set_language(self.language)
+        self.save_preferences()
+        self.refresh_language()
+
+    def refresh_language(self):
+        self.connection_button.set_label(tr("Connection settings"))
+        self.settings_button.set_label(tr("Recorder settings"))
+        self.language_picker.set_tooltip_text(tr("Interface language"))
+        self.shortcuts.set_label(tr("Double-click for main stream · Right-click for aspect ratio"))
+        self.update_connection_labels()
+        for tile in self.tiles:
+            tile.refresh_language()
+
+    def update_connection_labels(self):
+        self.address.set_label(self.host or tr("No recorder configured"))
+        self.notice.set_label(
+            tr("Loading channels…") if self.host and self.username and self.password
+            else tr("Configure the connection to view cameras.")
+        )
 
     def show_settings(self, *_):
         if self.settings_dialog is None or self.settings_dialog.closed:
@@ -313,7 +366,7 @@ class Monitor(Gtk.ApplicationWindow):
             self.dialog.present()
             return
         dialog = self.dialog = Gtk.Window(
-            title="Nastavení připojení", transient_for=self, modal=True,
+            title=tr("Connection settings"), transient_for=self, modal=True,
             default_width=410, resizable=False, destroy_with_parent=True,
         )
         dialog.add_css_class("connection")
@@ -326,16 +379,16 @@ class Monitor(Gtk.ApplicationWindow):
         host = Gtk.Entry(text=self.host, activates_default=True)
         username = Gtk.Entry(text=self.username, activates_default=True)
         password = Gtk.PasswordEntry(text=self.password, activates_default=True)
-        for caption, field in (("IP adresa rekordéru", host), ("Přihlašovací jméno", username), ("Heslo", password)):
-            form.append(label(caption))
+        for caption, field in (("Recorder IP address", host), ("Username", username), ("Password", password)):
+            form.append(label(tr(caption)))
             form.append(field)
         error = label("", "error-text")
         error.set_wrap(True)
         form.append(error)
         actions = Gtk.Box(spacing=8, halign=Gtk.Align.END, margin_top=6)
-        cancel = Gtk.Button(label="Zrušit")
+        cancel = Gtk.Button(label=tr("Cancel"))
         cancel.connect("clicked", lambda *_: dialog.close())
-        save = styled(Gtk.Button(label="Uložit a připojit"), "suggested-action")
+        save = styled(Gtk.Button(label=tr("Save and connect")), "suggested-action")
         save.connect("clicked", self.save_connection, host, username, password, error)
         actions.append(cancel)
         actions.append(save)
@@ -351,11 +404,11 @@ class Monitor(Gtk.ApplicationWindow):
         try:
             address = str(ipaddress.ip_address(host.get_text().strip()))
         except ValueError:
-            error.set_label("Zadej platnou IP adresu.")
+            error.set_label(tr("Enter a valid IP address."))
             return
         user, secret = username.get_text(), password.get_text()
         if not user.strip() or not secret or any(char in user + secret for char in "\r\n"):
-            error.set_label("Vyplň přihlašovací jméno a heslo.")
+            error.set_label(tr("Enter a username and password."))
             return
         try:
             if (user, secret) != (self.username, self.password):
@@ -363,7 +416,7 @@ class Monitor(Gtk.ApplicationWindow):
             if address != self.host:
                 self.write_preferences(address)
         except OSError:
-            error.set_label("Nastavení se nepodařilo uložit.")
+            error.set_label(tr("Could not save preferences."))
             return
         self.host, self.username, self.password = address, user, secret
         self.dialog.close()
@@ -374,13 +427,11 @@ class Monitor(Gtk.ApplicationWindow):
         self.stop_tiles()
         self.body.set_child(None)
         self.notice.set_visible(True)
-        self.address.set_label(self.host or "Rekordér není nastavený")
+        self.update_connection_labels()
         self.summary.set_label("")
         self.settings_button.set_sensitive(bool(self.host and self.username and self.password))
         if not (self.host and self.username and self.password):
-            self.notice.set_label("Pro zobrazení kamer vyplň nastavení připojení.")
             return
-        self.notice.set_label("Načítám kanály…")
         threading.Thread(
             target=self.discover, args=(self.generation, self.host, self.username, self.password),
             daemon=True,
@@ -429,10 +480,10 @@ class Monitor(Gtk.ApplicationWindow):
         focus = self.focus = Tile(tile.number, tile.name, self.leave_fullscreen, fullscreen=True)
         tools = styled(Gtk.Box(spacing=12, halign=Gtk.Align.START, valign=Gtk.Align.START,
                                margin_top=16, margin_start=16), "fullscreen-tools")
-        back = Gtk.Button(label="← Přehled")
+        back = Gtk.Button(label=tr("← Overview"))
         back.connect("clicked", self.leave_fullscreen)
         tools.append(back)
-        tools.append(label(f"{tile.title} · Hlavní stream", "channel"))
+        tools.append(label(f"{tile.title} · {tr('Main stream')}", "channel"))
         focus.video.add_overlay(tools)
         self.stack.add_named(focus.box, "fullscreen")
         self.stack.set_visible_child_name("fullscreen")
@@ -459,11 +510,12 @@ class Monitor(Gtk.ApplicationWindow):
     def render(self):
         if self.focus is not None:
             self.focus.render()
-        elif self.tiles:
+        else:
             live = sum(tile.render() for tile in self.tiles)
-            status = f"{live} / {len(self.tiles)} živě · Vedlejší stream"
+            status = tr("{live} / {total} live · Substream", live=live, total=len(self.tiles)) if self.tiles else ""
             if self.preference_error:
-                status += " · Poměr stran se nepodařilo uložit"
+                error = tr("Could not save preferences.")
+                status = f"{status} · {error}" if status else error
             if status != self.summary.get_label():
                 self.summary.set_label(status)
         return GLib.SOURCE_CONTINUE
