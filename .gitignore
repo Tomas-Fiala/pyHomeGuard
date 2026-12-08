@@ -1,0 +1,5 @@
+/login.txt
+/.homeguard-gui.json
+/.venv/
+*.apk
+__pycache__/
