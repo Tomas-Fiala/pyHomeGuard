@@ -27,7 +27,7 @@ The desktop client requires Python 3.12 or newer, GTK 4, PyGObject, and Cairo su
 sudo apt install git python3 python3-venv python3-gi python3-gi-cairo gir1.2-gtk-4.0
 ```
 
-Clone the repository and create a virtual environment. The `--system-site-packages` flag makes the system GTK and Cairo packages available inside it. Cloning the private repository requires an authenticated GitHub account with access.
+Clone the repository and create a virtual environment. The `--system-site-packages` flag makes the system GTK and Cairo packages available inside it.
 
 ```bash
 git clone https://github.com/Tomas-Fiala/pyHomeGuard.git

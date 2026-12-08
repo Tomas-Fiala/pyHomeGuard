@@ -27,7 +27,7 @@ Pro grafické rozhraní je potřeba Python 3.12 nebo novější, GTK 4, PyGObjec
 sudo apt install git python3 python3-venv python3-gi python3-gi-cairo gir1.2-gtk-4.0
 ```
 
-Naklonuj repozitář a vytvoř virtuální prostředí. Volba `--system-site-packages` zpřístupní systémové balíčky GTK a Cairo i uvnitř prostředí. Přístup do soukromého repozitáře vyžaduje přihlášení ke GitHubu.
+Naklonuj repozitář a vytvoř virtuální prostředí. Volba `--system-site-packages` zpřístupní systémové balíčky GTK a Cairo i uvnitř prostředí.
 
 ```bash
 git clone https://github.com/Tomas-Fiala/pyHomeGuard.git
